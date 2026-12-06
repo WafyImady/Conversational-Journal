@@ -1,11 +1,19 @@
 import { NextResponse } from "next/server";
 import { DeepgramClient } from "@deepgram/sdk";
+import { createClient } from "@/utils/server";
 
 // 1. Initialize Deepgram using the newest SDK class constructor
 const deepgram = new DeepgramClient({ apiKey: process.env.DEEPGRAM_API_KEY || "" });
 
 export async function POST(request: Request) {
   try {
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
+    }
+
     // 2. Grab the audio file sent from the frontend
     const formData = await request.formData();
     const audioFile = formData.get("audio") as File;
@@ -27,9 +35,10 @@ export async function POST(request: Request) {
     );
 
     // 5. Extract the text from the updated response data structure
-    // ✅ FIX 2: Cast the response to 'any' to bypass strict union checking for the prototype
-    const apiResult = response as any;
-    const transcript = apiResult.results?.channels[0]?.alternatives[0]?.transcript || "";
+    const apiResult = response as {
+      results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> };
+    };
+    const transcript = apiResult.results?.channels?.[0]?.alternatives?.[0]?.transcript || "";
 
     // 6. Send the text back to the browser
     return NextResponse.json({ transcript });

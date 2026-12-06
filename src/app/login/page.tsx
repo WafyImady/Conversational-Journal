@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { createClient } from "@/utils/client";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Mail, Lock, ArrowRight, Sparkles } from "lucide-react";
 
-export default function LoginPage() {
+function LoginForm() {
   const supabase = createClient();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawNext = searchParams.get("next");
+  const nextPath = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
   
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -29,7 +32,8 @@ export default function LoginPage() {
       if (error) setMessage(`❌ Error: ${error.message}`);
       else {
         setMessage("✅ Logged in! Redirecting...");
-        router.push("/");
+        router.push(nextPath);
+        router.refresh();
       }
     }
     setLoading(false);
@@ -111,5 +115,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#FAF9F6]">
+          <Loader2 className="w-8 h-8 animate-spin text-[#8EACA0]" />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }
