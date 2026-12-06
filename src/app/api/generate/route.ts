@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     }
 
     const formattedHistory = transcript
-      .map((msg: any) => `${msg.role === "user" ? "User" : "Echo"}: ${msg.content}`)
+      .map((msg: { role?: string; content?: string }) => `${msg.role === "user" ? "User" : "Echo"}: ${msg.content ?? ""}`)
       .join("\n");
 
     // 2. FETCH USER PREFERENCES FOR THE FINAL JOURNAL
@@ -37,20 +37,20 @@ export async function POST(req: Request) {
 
     let stylePrompt = "";
     if (style === "Poetic") {
-      stylePrompt = "Write the narrative using rich imagery, metaphors, and a poetic, reflective tone.";
+      stylePrompt = "Write the narrative using rich imagery, gentle metaphors, and a warm, poetic, reflective tone.";
     } else if (style === "Bulleted") {
-      stylePrompt = "Write the narrative concisely. Use clear bullet points to summarize the main thoughts.";
+      stylePrompt = "Write the narrative as clean, readable bullet points capturing the main thoughts and emotional moments.";
     } else {
-      stylePrompt = "Write the narrative objectively, breaking down behavioral patterns and cognitive shifts.";
+      stylePrompt = "Write the narrative clearly and thoughtfully, tracing emotional triggers, behavioral patterns, and cognitive shifts.";
     }
 
     let lengthPrompt = "";
     if (length === "Concise") {
-      lengthPrompt = "Keep the narrative extremely brief, around 50 words max.";
+      lengthPrompt = "Write between 60 and 80 words (about 3-4 sentences, or 3-4 short bullets if bulleted). Keep it crisp and focused on the core takeaway.";
     } else if (length === "Detailed") {
-      lengthPrompt = "Provide a deep, thorough, and highly detailed narrative, around 200 words.";
+      lengthPrompt = "Write between 220 and 280 words (2-3 well-paced paragraphs, or 5-7 richer bullets if bulleted). Unpack what happened, why it mattered emotionally, and any shifts in perspective.";
     } else {
-      lengthPrompt = "Keep the narrative balanced, around 100 words.";
+      lengthPrompt = "Write between 120 and 150 words (1-2 short paragraphs, or 4-5 clear bullets if bulleted). Keep it balanced with context, emotion, and reflection.";
     }
 
     // 3. DEFINE THE STRICT JSON SCHEMA (NEW: Added themes!)
@@ -121,12 +121,13 @@ export async function POST(req: Request) {
       const result = await primaryModel.generateContent(prompt);
       jsonResult = JSON.parse(result.response.text());
 
-    } catch (primaryError: any) {
-      console.warn("Primary generation failed. Attempting fallback...");
+    } catch (primaryError: unknown) {
+      const msg = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      console.warn("Primary generation failed, attempting fallback:", msg);
       
       try {
         const fallbackModel = genAI.getGenerativeModel({ 
-          model: "gemini-1.5-flash", 
+          model: "gemini-3.5-flash", 
           generationConfig: {
             responseMimeType: "application/json",
             responseSchema: responseSchema,
@@ -135,7 +136,8 @@ export async function POST(req: Request) {
         const fallbackResult = await fallbackModel.generateContent(prompt);
         jsonResult = JSON.parse(fallbackResult.response.text());
 
-      } catch (fallbackError: any) {
+      } catch (fallbackError: unknown) {
+        console.error("Fallback generation failed:", fallbackError);
         return NextResponse.json(
           { error: "Echo is overwhelmed right now. Please try generating again in a moment." },
           { status: 503 }

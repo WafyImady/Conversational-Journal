@@ -27,26 +27,28 @@ function DashboardContent() {
   const [incompleteEntry, setIncompleteEntry] = useState<{ id: string; status: string; createdAt: string } | null>(null);
   const [isAlertDismissed, setIsAlertDismissed] = useState(false);
 
-  // --- THE GREETING ENGINE ---
-  useEffect(() => {
-    const hour = new Date().getHours();
-    let greeting = "Good evening";
-    if (hour < 12) greeting = "Good morning";
-    else if (hour < 17) greeting = "Good afternoon";
-
-    setMessages([{
-      id: "echo-greeting",
-      role: "ai",
-      content: `${greeting}. Take a deep breath. How are you feeling right now?`,
-      time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) 
-    }]);
-  }, []);
-
   // --- THE SEAMLESS BOUNCER & RESUME ENGINE ---
   useEffect(() => {
+    const buildGreetingMessage = (): Message => {
+      const hour = new Date().getHours();
+      let greeting = "Good evening";
+      if (hour < 12) greeting = "Good morning";
+      else if (hour < 17) greeting = "Good afternoon";
+
+      return {
+        id: "echo-greeting",
+        role: "ai",
+        content: `${greeting}. Take a deep breath. How are you feeling right now?`,
+        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+      };
+    };
+
     const checkAuthAndSessions = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) {
+        if (sessionError) {
+          await supabase.auth.signOut({ scope: 'local' });
+        }
         router.push("/login");
         return;
       }
@@ -64,15 +66,17 @@ function DashboardContent() {
         if (entry && entry.chat_transcript) {
           setActiveEntryId(resumeId);
           setMessages(entry.chat_transcript);
+          return;
         }
-        return; 
       }
+
+      setMessages((prev) => (prev.length === 0 ? [buildGreetingMessage()] : prev));
 
       // SCENARIO B: Check for unfinished business within the LAST 24 HOURS
       const twentyFourHoursAgo = new Date();
       twentyFourHoursAgo.setHours(twentyFourHoursAgo.getHours() - 24);
 
-      const { data, error } = await supabase
+      const { data } = await supabase
         .from('journal_entries')
         .select('id, status, created_at')
         .eq('user_id', session.user.id)
@@ -105,7 +109,7 @@ function DashboardContent() {
     }
 
     const userMessage: Message = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       role: "user",
       content: text,
       time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
@@ -167,7 +171,11 @@ function DashboardContent() {
         finalMessage = data.entry.narrative;
       }
 
-      const detectedEmotionArray = data.entry && data.entry.emotions ? [data.entry.emotions] : [];
+      const detectedEmotionArray = Array.isArray(data.entry?.emotions)
+        ? data.entry.emotions
+        : data.entry?.emotions
+          ? [data.entry.emotions]
+          : [];
 
       const updatedUserMessage = {
         ...userMessage,
@@ -175,7 +183,7 @@ function DashboardContent() {
       };
 
       const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
+        id: crypto.randomUUID(),
         role: "ai",
         content: finalMessage,
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
@@ -240,7 +248,7 @@ function DashboardContent() {
       <main className="flex-grow flex flex-col h-screen overflow-hidden relative border-r border-[#E5E2DB]">
         <header className="w-full px-10 pt-8 pb-6 bg-[#FAF9F6] z-10 flex-shrink-0 flex justify-between items-center">
           <div className="flex flex-col">
-            <h1 className="text-3xl font-bold tracking-tight text-[#2A2A2A]">Today's Reflection</h1>
+            <h1 className="text-3xl font-bold tracking-tight text-[#2A2A2A]">Today&apos;s Reflection</h1>
             <p className="text-sm text-[#7F7F7F] mt-1">
               {new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
             </p>
