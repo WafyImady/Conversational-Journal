@@ -12,6 +12,30 @@ type FastGenerationConfig = GenerationConfig & {
   thinkingConfig?: { thinkingBudget: number };
 };
 
+function getEmotionLabel(payload: unknown): string {
+  let candidates: unknown[];
+
+  if (Array.isArray(payload)) {
+    candidates = Array.isArray(payload[0]) ? payload[0] : payload;
+  } else if (payload && typeof payload === 'object' && 'predictions' in payload) {
+    const predictions = payload.predictions;
+    candidates = Array.isArray(predictions) ? predictions : [predictions];
+  } else {
+    candidates = [payload];
+  }
+
+  const first = candidates[0];
+  if (typeof first === 'string' && first.trim()) return first.trim();
+
+  if (first && typeof first === 'object') {
+    const prediction = first as Record<string, unknown>;
+    const label = prediction.label ?? prediction.emotion;
+    if (typeof label === 'string' && label.trim()) return label.trim();
+  }
+
+  throw new Error('Emotion API returned no usable label');
+}
+
 // Initialize AI Clients
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
@@ -48,10 +72,9 @@ export async function POST(req: Request) {
     const emotionInput = typeof latestText === 'string' ? latestText.trim().slice(0, 3000) : '';
     const emotionApiUrl = process.env.EMOTION_API_URL?.trim();
 
-    const hfPromise = (async () => {
-      if (!emotionApiUrl || !emotionInput) {
-        return 'Neutral';
-      }
+    const emotionPredictionPromise = (async () => {
+      if (!emotionApiUrl) throw new Error('EMOTION_API_URL is not configured');
+      if (!emotionInput) throw new Error('No text was provided for emotion classification');
 
       const predictUrl = emotionApiUrl.endsWith('/predict')
         ? emotionApiUrl
@@ -64,17 +87,13 @@ export async function POST(req: Request) {
           'x-api-key': process.env.EMOTION_API_SECRET || '',
         },
         body: JSON.stringify({ inputs: emotionInput }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(45000),
       });
 
       if (!res.ok) throw new Error(`Render API status: ${res.status}`);
-      const data = await res.json();
-      const top = Array.isArray(data?.[0]) ? data[0][0] : data?.[0];
-      return top?.label || data?.label || 'Neutral';
-    })().catch((err) => {
-      console.log("Emotion API skipped/failed, defaulting to Neutral:", err.message);
-      return 'Neutral';
-    });
+      const data: unknown = await res.json();
+      return getEmotionLabel(data);
+    })();
 
     // B. Build Echo's system instruction and conversation prompt
     const systemInstruction = `
@@ -129,15 +148,19 @@ How to respond:
     // ---------------------------------------------------------
     // STEP 2: RUN BOTH CONCURRENTLY (The Speed Boost)
     // ---------------------------------------------------------
-    let primaryEmotion, aiNarrative;
+    let primaryEmotion: string | null;
+    let aiNarrative: string;
     try {
-      // 1. Wrap the HF Promise with a timer
-      const timedHfPromise = (async () => {
-        console.time("⏱️ HuggingFace Time");
-        const res = await hfPromise;
-        console.timeEnd("⏱️ HuggingFace Time");
+      // 1. Wrap the emotion classifier promise with a timer
+      const timedEmotionPromise = (async () => {
+        console.time("⏱️ Emotion classifier time");
+        const res = await emotionPredictionPromise;
+        console.timeEnd("⏱️ Emotion classifier time");
         return res;
-      })();
+      })().catch((emotionError: unknown) => {
+        console.error('Emotion classification failed:', emotionError);
+        return null;
+      });
 
       // 2. Wrap the Gemini Promise with a timer
       const timedGeminiPromise = (async () => {
@@ -148,7 +171,7 @@ How to respond:
       })();
 
       // 3. Run them both!
-      [primaryEmotion, aiNarrative] = await Promise.all([timedHfPromise, timedGeminiPromise]);
+      [primaryEmotion, aiNarrative] = await Promise.all([timedEmotionPromise, timedGeminiPromise]);
     } catch (error) {
       console.error("Gemini failed entirely:", error);
       return NextResponse.json({
@@ -163,7 +186,8 @@ How to respond:
       success: true,
       entry: {
         narrative: aiNarrative,
-        emotions: [primaryEmotion]
+        emotions: primaryEmotion ? [primaryEmotion] : [],
+        emotionStatus: primaryEmotion ? 'available' : 'unavailable'
       }
     });
 

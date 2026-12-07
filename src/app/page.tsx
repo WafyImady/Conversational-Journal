@@ -179,7 +179,8 @@ function DashboardContent() {
 
       const updatedUserMessage = {
         ...userMessage,
-        emotions: detectedEmotionArray
+        emotions: detectedEmotionArray,
+        emotionUnavailable: data.entry?.emotionStatus === "unavailable"
       };
 
       const aiMessage: Message = {

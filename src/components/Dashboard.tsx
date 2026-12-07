@@ -25,7 +25,14 @@ export default function Dashboard({ messages }: { messages: Message[] }) {
       // Look for the emotion tags attached to the AI's replies
       if (msg.role === "ai" && msg.emotions) {
         msg.emotions.forEach((emotion) => {
-          counts[emotion] = (counts[emotion] || 0) + 1;
+          let emotionName: unknown = emotion;
+          if (emotion && typeof emotion === "object" && !Array.isArray(emotion)) {
+            const emotionRecord = emotion as Record<string, unknown>;
+            emotionName = emotionRecord.name ?? emotionRecord.label;
+          }
+          if (typeof emotionName === "string") {
+            counts[emotionName] = (counts[emotionName] || 0) + 1;
+          }
         });
       }
     });

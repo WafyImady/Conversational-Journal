@@ -8,7 +8,8 @@ export type Message = {
   role: "ai" | "user";
   content: string;
   time: string;
-  emotions?: any[]; // Loosened to accept strings or raw formats safely
+  emotions?: unknown[];
+  emotionUnavailable?: boolean;
 };
 
 interface JournalFeedProps {
@@ -48,6 +49,19 @@ const getUIEmotionData = (hfMood: string) => {
 
   // 3. True Unknown Fallback
   return { label: formattedLabel, color: 'text-stone-600 bg-stone-50 border-stone-200' };
+};
+
+const getEmotionName = (rawEmotion: unknown): string => {
+  const firstEmotion: unknown = Array.isArray(rawEmotion) ? rawEmotion[0] : rawEmotion;
+  if (typeof firstEmotion === "string") return firstEmotion;
+
+  if (firstEmotion && typeof firstEmotion === "object") {
+    const emotion = firstEmotion as Record<string, unknown>;
+    const name = emotion.name ?? emotion.label;
+    if (typeof name === "string") return name;
+  }
+
+  return "Neutral";
 };
 
 export default function JournalFeed({ messages = [], isTyping }: JournalFeedProps) {
@@ -95,16 +109,7 @@ export default function JournalFeed({ messages = [], isTyping }: JournalFeedProp
             {msg.emotions && msg.emotions.length > 0 && (
               <div className={`flex flex-wrap gap-2 mt-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                 {msg.emotions.map((rawEmotion, idx) => {
-                  // Safely handle strings or objects so the app never crashes
-                  let cleanName = "";
-                  if (typeof rawEmotion === 'string') {
-                    cleanName = rawEmotion;
-                  } else if (Array.isArray(rawEmotion)) {
-                    cleanName = typeof rawEmotion[0] === 'string' ? rawEmotion[0] : (rawEmotion[0]?.name || "Neutral");
-                  } else if (rawEmotion && typeof rawEmotion === 'object') {
-                    cleanName = rawEmotion.name || rawEmotion.label || "Neutral";
-                  }
-
+                  const cleanName = getEmotionName(rawEmotion);
                   const uiData = getUIEmotionData(cleanName);
 
                   return (
@@ -117,6 +122,11 @@ export default function JournalFeed({ messages = [], isTyping }: JournalFeedProp
                   );
                 })}
               </div>
+            )}
+            {msg.role === "user" && msg.emotionUnavailable && (
+              <span className="mt-2 text-xs text-amber-700">
+                Emotion analysis unavailable. Please try again later.
+              </span>
             )}
             
           </div>
